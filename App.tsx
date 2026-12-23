@@ -37,6 +37,9 @@ function Main({ tab, setTabRaw }: { tab: Tab; setTabRaw: (t: Tab) => void }) {
   };
   const insets = useSafeAreaInsets();
   const { data } = useStore();
+  // 导入备份后设置页要重新读取；换语言 / 字体大小不用（不然页面会跳）
+  const { lang: _l, fontScale: _f, ...formSettings } = data.settings;
+  const formKey = JSON.stringify(formSettings);
 
   // 按手机的「返回」键：不在打卡页就先回到打卡页
   useEffect(() => {
@@ -54,7 +57,7 @@ function Main({ tab, setTabRaw }: { tab: Tab; setTabRaw: (t: Tab) => void }) {
         {tab === 'records' && <RecordsScreen />}
         {tab === 'report' && <ReportScreen />}
         {/* key：导入备份后，设置页面重新读取新的设置 */}
-        {tab === 'settings' && <SettingsScreen key={JSON.stringify(data.settings)} onDirty={(v) => { settingsDirty.current = v; }} />}
+        {tab === 'settings' && <SettingsScreen key={formKey} onDirty={(v) => { settingsDirty.current = v; }} />}
       </View>
       <View style={{ flexDirection: 'row', backgroundColor: C.card, borderTopWidth: 1, borderColor: C.line, paddingBottom: insets.bottom }}>
         {TABS.map((t) => {
@@ -80,13 +83,13 @@ function Main({ tab, setTabRaw }: { tab: Tab; setTabRaw: (t: Tab) => void }) {
   );
 }
 
-// 换语言时整个画面重新挂载，每个字都换成新语言
+// 换语言 / 字体大小时整个画面重画（不重新挂载），停在原地不会跳
 function LangRoot() {
   const { data } = useStore();
   // 现在在哪一页放在这里，换语言重新挂载后还留在同一页
   const [tab, setTab] = useState<Tab>('clock');
   return (
-    <DialogProvider key={`${data.settings.lang}-${data.settings.fontScale}`}>
+    <DialogProvider>
       <Main tab={tab} setTabRaw={setTab} />
     </DialogProvider>
   );

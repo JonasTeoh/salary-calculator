@@ -32,20 +32,22 @@ if ($last -ne $a) {
   Set-Content $stamp $a
 }
 
-# 没有 android 文件夹就自动生成，并改好两个设定
-if (-not (Test-Path "$dst\android\gradlew.bat")) {
-  Write-Host 'Generating android project...'
-  Push-Location $dst
-  npx expo prebuild --platform android --no-install
-  Pop-Location
-  $g = "$dst\android\app\build.gradle"
-  $txt = Get-Content $g -Raw
+# 每次都跑 prebuild，让 app.json 的改动（名字、图标、插件）都套用到 android 文件夹；
+# 没有 android 文件夹时它会自动生成。然后补上两个设定（已经有就不重复加）。
+Write-Host 'Applying app config to the android project...'
+Push-Location $dst
+npx expo prebuild --platform android --no-install
+if ($LASTEXITCODE -ne 0) { Pop-Location; throw "expo prebuild failed ($LASTEXITCODE)" }
+Pop-Location
+$g = "$dst\android\app\build.gradle"
+$txt = Get-Content $g -Raw
+if ($txt -notmatch 'buildStagingDirectory') {
   $txt = $txt -replace '(?m)^android \{', "android {`n    externalNativeBuild {`n        cmake {`n            buildStagingDirectory file(`"C:/x2`")`n        }`n    }"
   [IO.File]::WriteAllText($g, $txt)
-  $p = "$dst\android\gradle.properties"
-  $props = (Get-Content $p -Raw) -replace '(?m)^reactNativeArchitectures=.*$', 'reactNativeArchitectures=armeabi-v7a,arm64-v8a'
-  [IO.File]::WriteAllText($p, $props)
 }
+$p = "$dst\android\gradle.properties"
+$props = (Get-Content $p -Raw) -replace '(?m)^reactNativeArchitectures=.*$', 'reactNativeArchitectures=armeabi-v7a,arm64-v8a'
+[IO.File]::WriteAllText($p, $props)
 
 $out = "$dst\android\app\build\outputs\apk\release"
 for ($i = 0; $i -lt 5 -and (Test-Path $out); $i++) {

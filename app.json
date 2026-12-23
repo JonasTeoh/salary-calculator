@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "薪水计算机",
+    "name": "Salary Calculator",
     "slug": "salary-calculator",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -26,7 +26,13 @@
           "backgroundColor": "#F4F6FB"
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "./plugins/withLocalizedAppName",
+        {
+          "zh": "薪水计算机"
+        }
+      ]
     ],
     "web": {
       "favicon": "./assets/favicon.png"
