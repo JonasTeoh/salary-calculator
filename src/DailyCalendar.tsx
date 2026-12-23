@@ -54,7 +54,8 @@ export function DailyCalendar({ daily, from, to, cur, onPickDay, tapEmpty, hint 
                   const k = dayKey(new Date(y, m, n));
                   const d = byDay.get(k);
                   const out = k < from || k > to;
-                  const bg = d ? (d.holiday ? C.orangeSoft : C.greenSoft) : 'transparent';
+                  const bg = d ? (d.leave ? C.tealSoft : d.special ? C.purpleSoft : d.holiday ? C.orangeSoft : C.greenSoft) : 'transparent';
+                  const fg = d ? (d.leave ? C.teal : d.special ? C.purple : d.holiday ? C.orange : C.green) : C.text;
                   return (
                     <Pressable
                       key={i}
@@ -69,7 +70,7 @@ export function DailyCalendar({ daily, from, to, cur, onPickDay, tapEmpty, hint 
                     >
                       <T style={{ fontSize: 16, color: d || (tapEmpty && !out && k <= today) ? C.text : C.faint, fontWeight: d ? '700' : '400' }}>{n}</T>
                       {d ? (
-                        <T numberOfLines={1} style={{ fontSize: 14, fontWeight: '800', color: d.holiday ? C.orange : C.green }}>{short(d.pay)}</T>
+                        <T numberOfLines={1} style={{ fontSize: 14, fontWeight: '800', color: fg }}>{short(d.pay)}</T>
                       ) : null}
                     </Pressable>
                   );
@@ -79,15 +80,18 @@ export function DailyCalendar({ daily, from, to, cur, onPickDay, tapEmpty, hint 
           </View>
         );
       })}
-      <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'center', marginBottom: 8 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: C.greenSoft, marginRight: 6 }} />
-          <T style={{ fontSize: 16, color: C.sub }}>{tx('平日', 'Normal day')}</T>
-        </View>
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: C.orangeSoft, marginRight: 6 }} />
-          <T style={{ fontSize: 16, color: C.sub }}>{tx('假日', 'Holiday')}</T>
-        </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 6, justifyContent: 'center', marginBottom: 8 }}>
+        {[
+          { c: C.greenSoft, l: tx('平日', 'Normal day') },
+          { c: C.orangeSoft, l: tx('假日', 'Holiday') },
+          { c: C.purpleSoft, l: tx('特别日子', 'Special day') },
+          { c: C.tealSoft, l: tx('有薪假期', 'Paid leave') },
+        ].map((x) => (
+          <View key={x.l} style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 14, height: 14, borderRadius: 4, backgroundColor: x.c, marginRight: 6 }} />
+            <T style={{ fontSize: 16, color: C.sub }}>{x.l}</T>
+          </View>
+        ))}
       </View>
       <T style={{ fontSize: 16, color: C.sub, textAlign: 'center', marginBottom: 6 }}>{hint ?? tx(`格子里是那天赚的 ${cur}，点一下看详细`, `Each box shows the ${cur} earned that day. Tap for details.`)}</T>
     </View>

@@ -27,6 +27,13 @@ export function DayCard({ day, list, pays, cur, onEdit }: {
             <T style={{ fontSize: 20 }}>
               {fmtTime(e.start)} – {e.end ? fmtTime(e.end) + (dayKey(e.end) !== day ? tx('(第二天)', ' (next day)') : '') : tx('上班中', 'at work')}
             </T>
+            {e.leave || e.mult ? (
+              <View style={{ alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, backgroundColor: e.leave ? C.tealSoft : C.purpleSoft }}>
+                <T style={{ fontSize: 16, fontWeight: '800', color: e.leave ? C.teal : C.purple }}>
+                  {e.leave ? tx('有薪假期', 'Paid leave') : tx(`特别 ${e.mult}倍`, `Special ${e.mult}×`)}
+                </T>
+              </View>
+            ) : null}
             {p ? (
               <T style={{ fontSize: 17, color: C.sub, marginTop: 2 }}>
                 {fmtDuration(p.workMin)}{p.otMin > 0 ? tx(`（加班 ${fmtDuration(p.otMin)}）`, ` (overtime ${fmtDuration(p.otMin)})`) : ''}

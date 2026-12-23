@@ -133,7 +133,7 @@ export function ReportScreen() {
         {r.days > 0 ? (
           <Card>
             <PayBreakdown
-              p={{ workMin: r.workMin, normalMin: r.normalMin, otMin: r.otMin, holMin: r.holMin, normalPay: r.normalPay, otPay: r.otPay, holPay: r.holPay, pay: r.pay }}
+              p={{ workMin: r.workMin, normalMin: r.normalMin, otMin: r.otMin, holMin: r.holMin, normalPay: r.normalPay, otPay: r.otPay, holPay: r.holPay, spMin: r.spMin, spPay: r.spPay, leaveMin: r.leaveMin, leavePay: r.leavePay, pay: r.pay }}
               grossMin={r.workMin}
               cur={cur}
               totalLabel={tx('总薪水', 'Total pay')}

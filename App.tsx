@@ -11,6 +11,10 @@ import { RecordsScreen } from './src/screens/RecordsScreen';
 import { ReportScreen } from './src/screens/ReportScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { tx } from './src/i18n';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { APP_VERSION } from './src/release';
+import { WhatsNew } from './src/WhatsNew';
+import { hasPay } from './src/data';
 
 type Tab = 'clock' | 'records' | 'report' | 'settings';
 const TABS: { key: Tab; label: () => string; icon: any; iconOn: any }[] = [
@@ -88,9 +92,20 @@ function LangRoot() {
   const { data } = useStore();
   // 现在在哪一页放在这里，换语言重新挂载后还留在同一页
   const [tab, setTab] = useState<Tab>('clock');
+  // 更新到新版本后第一次打开：自动显示「有什么新功能」。刚装好的新用户不用看
+  const [showNew, setShowNew] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem('seenVersion').then((v) => {
+      const fresh = v === null && data.entries.length === 0 && !hasPay(data.settings);
+      if (v !== APP_VERSION && !fresh) setShowNew(true);
+      else if (v !== APP_VERSION) AsyncStorage.setItem('seenVersion', APP_VERSION).catch(() => {});
+    }).catch(() => {});
+  }, []);
+  const closeNew = () => { setShowNew(false); AsyncStorage.setItem('seenVersion', APP_VERSION).catch(() => {}); };
   return (
     <DialogProvider>
       <Main tab={tab} setTabRaw={setTab} />
+      <WhatsNew visible={showNew} onClose={closeNew} />
     </DialogProvider>
   );
 }

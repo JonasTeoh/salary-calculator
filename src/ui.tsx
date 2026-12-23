@@ -24,6 +24,10 @@ export const C = {
   orangeSoft: '#FEF3E2',
   blue: '#2563EB',
   blueSoft: '#EAF1FF',
+  purple: '#7C3AED',     // 特别日子
+  purpleSoft: '#F1EAFE',
+  teal: '#0E7490',       // 有薪假期
+  tealSoft: '#E0F4F8',
 };
 
 const shadowSm = { shadowColor: '#2563EB', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: 5 }, elevation: 2 };

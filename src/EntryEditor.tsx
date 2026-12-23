@@ -1,11 +1,11 @@
 // 补登 / 修改一笔上班记录。补登时可以一次选很多天，用同一个上下班时间。
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Entry, EntryPay, dayKey, keyToDate, fmtDuration, fmtMoney, fmtTime, fmtDate, weekdayName, computeDay, ratesOf, newId, isDefaultHoliday, findOverlap } from './data';
 import { useStore } from './store';
 import { PayBreakdown, sumPays } from './PayBreakdown';
-import { tx } from './i18n';
+import { tx, fontScale } from './i18n';
 import { Btn, Card, DateField, MultiDatePicker, Sheet, T, TimeField, YesNo, useDialog, s, C } from './ui';
 
 const minsOf = (t: number) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
@@ -28,12 +28,19 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
   // 一天：这天是不是假日。很多天：true = 全部算假日，false = 按星期自动（例如星期日）
   const [holiday, setHoliday] = useState(entry ? entry.holiday : defHol(startDay));
   const [picking, setPicking] = useState(false);
-  const [initial] = useState(() => JSON.stringify({ days: [startDay], startMin, endMin, holiday }));
-  const dirty = JSON.stringify({ days, startMin, endMin, holiday }) !== initial;
+  // 特别日子：自定义倍数（null = 不是特别日子）
+  const [multText, setMultText] = useState(entry?.mult ? String(entry.mult) : '');
+  const [special, setSpecial] = useState(!!entry?.mult);
+  // 有薪假期：一样挑上下班时间，按正常时薪算钱
+  const [leave, setLeave] = useState(!!entry?.leave);
+  const multNum = parseFloat(multText);
+  const mult = !leave && special && isFinite(multNum) && multNum > 0 ? Math.min(20, multNum) : null;
+  const [initial] = useState(() => JSON.stringify({ days: [startDay], startMin, endMin, holiday, mult, leave }));
+  const dirty = JSON.stringify({ days, startMin, endMin, holiday, mult, leave }) !== initial;
 
   const multi = days.length > 1;
   // 没有假日薪水（假日时薪是 0）就不用问是不是假日
-  const hasHolPay = (entry?.rates ?? data.settings).holiday > 0;
+  const hasHolPay = (entry?.rates ?? ratesOf(data.settings)).holiday > 0;
   const nextDay = endMin <= startMin;
   const length = ((endMin - startMin + 1440) % 1440 || 1440) * 60000; // 一笔多长（毫秒）
 
@@ -49,6 +56,8 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
       start,
       end: isOpen ? null : start + length,
       holiday: multi ? holiday || defHol(k) : holiday,
+      ...(mult ? { mult } : {}),
+      ...(leave ? { leave: true } : {}),
       rates: entry?.rates ?? ratesOf(data.settings),
     };
   });
@@ -69,6 +78,10 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
   };
 
   const save = () => {
+    if (!leave && special && !mult) {
+      dialog(tx('请填倍数', 'Enter the multiplier'), tx('特别日子要填几倍，例如 2。', 'For a special day, enter how many times the pay, for example 2.'));
+      return;
+    }
     if (!isOpen && length > 20 * 3600 * 1000) {
       const d = fmtDuration(length / 60000);
       dialog(tx('时间太长了', 'That is too long'), tx(`一笔是 ${d}，请检查上班和下班时间。`, `Each record would be ${d}. Please check the start and end times.`));
@@ -165,6 +178,27 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
       ) : null}
       <MultiDatePicker visible={picking} value={days} marked={marked} onClose={() => setPicking(false)} onPick={changeDays} />
 
+      {/* 这笔是上班还是有薪假期 */}
+      {!isOpen ? (
+        <Card style={leave ? { backgroundColor: C.tealSoft } : undefined}>
+          <T style={s.label}>{tx('这笔是什么？', 'What is this record?')}</T>
+          <View style={s.yesno}>
+            {[false, true].map((v) => (
+              <Pressable
+                key={String(v)}
+                onPress={() => setLeave(v)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: leave === v }}
+                style={[s.yn, leave === v && { backgroundColor: v ? C.teal : C.primary, borderColor: v ? C.teal : C.primary }]}
+              >
+                <T style={[s.ynText, leave === v && { color: '#fff', fontWeight: '800' }]}>{v ? tx('有薪假期', 'Paid leave') : tx('上班', 'Work')}</T>
+              </Pressable>
+            ))}
+          </View>
+          {leave ? <T style={s.hint}>{tx('一样选时间，这段时间照正常时薪算钱。', 'Pick the times as usual; they are paid at the normal hourly rate.')}</T> : null}
+        </Card>
+      ) : null}
+
       <Card>
         <T style={s.label}>{tx('上班时间', 'Start time')}</T>
         <TimeField minutes={startMin} onChange={setStartMin} title={tx('上班时间', 'Start time')} />
@@ -182,7 +216,7 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
         </Card>
       )}
 
-      {hasHolPay ? (
+      {hasHolPay && !mult && !leave ? (
       <Card>
         {multi ? (
           <>
@@ -199,6 +233,49 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
       </Card>
       ) : null}
 
+      {/* 最下面：特别日子（自定义倍数），时薪月薪都可以用 */}
+      {!isOpen && !leave ? (
+        <Card style={special ? { backgroundColor: C.purpleSoft } : undefined}>
+          <T style={s.label}>{tx('特别日子（自定义倍数）', 'Special day (custom rate)')}</T>
+          <YesNo
+            value={special}
+            onChange={(v) => { setSpecial(v); if (v && !multText) setMultText('2'); }}
+            yes={tx('是特别日子', 'Special day')}
+            no={tx('不是', 'No')}
+          />
+          {special ? (
+            <>
+              <T style={[s.label, { marginTop: 14 }]}>{tx('时薪的几倍？', 'How many times the hourly pay?')}</T>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
+                {['1.5', '2', '3'].map((v) => (
+                  <Pressable
+                    key={v}
+                    onPress={() => setMultText(v)}
+                    style={[s.yn, multText === v && { backgroundColor: C.purple, borderColor: C.purple }]}
+                  >
+                    <T style={[s.ynText, multText === v && { color: '#fff', fontWeight: '800' }]}>{tx(`${v} 倍`, `${v}×`)}</T>
+                  </Pressable>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <T style={{ fontSize: 19, color: C.sub, marginRight: 10 }}>{tx('自己填：', 'Or type:')}</T>
+                <TextInput
+                  value={multText}
+                  onChangeText={(t) => setMultText(t.replace(/[^0-9.]/g, ''))}
+                  keyboardType="decimal-pad"
+                  placeholder="2"
+                  placeholderTextColor={C.faint}
+                  maxFontSizeMultiplier={1.3}
+                  style={{ flex: 1, minWidth: 0, fontSize: 26 * fontScale(), fontWeight: '800', color: C.text, borderWidth: 2, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: C.card }}
+                />
+                <T style={{ fontSize: 21, color: C.sub, marginLeft: 10 }}>{tx('倍', '×')}</T>
+              </View>
+              <T style={s.hint}>{tx('这一笔全部按「正常时薪 × 倍数」算，不分加班和假日。', 'All of this record is paid at normal hourly pay × this number, with no overtime or holiday split.')}</T>
+            </>
+          ) : null}
+        </Card>
+      ) : null}
+
       {first && !isOpen ? (
         <Card style={{ backgroundColor: C.blueSoft }}>
           {multi ? (
@@ -209,7 +286,7 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
               </T>
             </>
           ) : (
-            <PayBreakdown p={first} grossMin={length / 60000} cur={cur} totalLabel={tx('这一笔薪水', 'Pay for this record')} />
+            <PayBreakdown p={first} grossMin={length / 60000} cur={cur} totalLabel={tx('这一笔薪水', 'Pay for this record')} mult={mult ?? undefined} />
           )}
           {!multi && first.otMin > 0 && otherOnSameDay ? (
             <T style={{ fontSize: 16, color: C.sub, marginTop: 8, lineHeight: 23 }}>

@@ -35,6 +35,8 @@ export function RecordsScreen() {
     workMin: list.reduce((t, e) => t + (pays.get(e.id)?.workMin ?? 0), 0),
     pay: list.reduce((t, e) => t + (pays.get(e.id)?.pay ?? 0), 0),
     holiday: list.some(isHol),
+    special: list.some((e) => !!e.mult),
+    leave: list.some((e) => !!e.leave),
   }));
 
   // 月历里点一天：有记录 → 选要修改哪一笔；没有记录 → 直接补登这一天

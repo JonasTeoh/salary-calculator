@@ -7,7 +7,9 @@ import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { useStore } from '../store';
 import { tx, fontScale, FONT_SCALES } from '../i18n';
-import { Settings, dayKey, parseData, toBackup, toCsv, BACKUP_APP } from '../data';
+import { APP_VERSION } from '../release';
+import { WhatsNew } from '../WhatsNew';
+import { PayMode, Settings, dayKey, fmtMoney, parseData, ratesAt, ratesOf, toBackup, toCsv, BACKUP_APP } from '../data';
 import { Btn, Card, Header, T, TimeField, YesNo, useDialog, s, C } from '../ui';
 
 const toStr = (n: number) => (n ? String(n) : '');
@@ -57,16 +59,20 @@ let restoreFromBottom: number | null = null;
 export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void }) {
   const { data, saveSettings, replaceAll, setLanguage, setTextSize } = useStore();
   const dialog = useDialog();
+  const [newOpen, setNewOpen] = useState(false);
   const st = data.settings;
   const [f, setF] = useState({
     hourly: toStr(st.hourly), ot: toStr(st.ot), holiday: toStr(st.holiday),
     normalHours: toStr(st.normalHours), breakMin: toStr(st.breakMin), currency: st.currency,
     satHoliday: st.satHoliday, sunHoliday: st.sunHoliday,
     workStart: st.workStart, workEnd: st.workEnd,
+    mode: st.mode as PayMode, monthly: toStr(st.monthly), workDays: st.workDays,
+    otMult: String(st.otMult), holMult: String(st.holMult),
   });
   const set = (k: keyof typeof f) => (v: any) => setF((o) => ({ ...o, [k]: v }));
 
   const next: Settings = {
+    ...st, // 先放原本的，字段顺序一样，比较才准
     hourly: toNum(f.hourly), ot: toNum(f.ot), holiday: toNum(f.holiday),
     normalHours: Math.min(24, toNum(f.normalHours)), breakMin: Math.min(600, Math.round(toNum(f.breakMin))),
     currency: f.currency.trim().slice(0, 6) || 'RM',
@@ -74,15 +80,23 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
     lang: st.lang,
     workStart: f.workStart, workEnd: f.workEnd,
     fontScale: st.fontScale,
+    mode: f.mode, monthly: toNum(f.monthly), workDays: [...f.workDays].sort(),
+    otMult: toNum(f.otMult), holMult: toNum(f.holMult),
   };
+  const monthlyMode = f.mode === 'monthly';
+  const nr = ratesOf(next); // 实际用来算钱的（月薪时 ot / holiday 是倍数）
   const changed = JSON.stringify(next) !== JSON.stringify(st);
   // 告诉外面「有没有还没保存的改动」，换页时要提醒
   useEffect(() => { onDirty?.(changed); }, [changed]);
   useEffect(() => () => onDirty?.(false), []);
-  const ratesChanged = (['hourly', 'ot', 'holiday', 'normalHours', 'breakMin'] as const).some((k) => next[k] !== st[k]);
+  const ratesChanged = JSON.stringify(nr) !== JSON.stringify(ratesOf(st));
 
   const saved = tx('已经保存了', 'Saved');
   const save = () => {
+    if (monthlyMode && (next.workDays.length === 0 || next.normalHours <= 0)) {
+      dialog(tx('还差一点', 'Almost there'), tx('月薪要选做工天，也要填每天正常做几个小时，才能算出时薪。', 'For a monthly salary, pick your work days and enter normal hours per day so the hourly pay can be worked out.'));
+      return;
+    }
     const done = data.entries.filter((e) => e.end !== null);
     if (!ratesChanged || done.length === 0) {
       saveSettings(next, null);
@@ -232,6 +246,89 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
         contentContainerStyle={{ padding: 16, paddingTop: 0, paddingBottom: changed ? 120 : 40 }}
         keyboardShouldPersistTaps="handled"
       >
+        {/* 最上面：时薪还是月薪 */}
+        <Card>
+          <T style={s.label}>{tx('薪水方式', 'How are you paid?')}</T>
+          <View style={s.yesno}>
+            {(['hourly', 'monthly'] as const).map((m) => (
+              <Pressable key={m} onPress={() => set('mode')(m)} accessibilityRole="radio" accessibilityState={{ selected: f.mode === m }} style={[s.yn, f.mode === m && { backgroundColor: C.primary, borderColor: C.primary }]}>
+                <T style={[s.ynText, f.mode === m && { color: '#fff', fontWeight: '800' }]}>{m === 'hourly' ? tx('时薪', 'Hourly') : tx('月薪', 'Monthly')}</T>
+              </Pressable>
+            ))}
+          </View>
+        </Card>
+
+        {monthlyMode ? (
+          <>
+            <NumField label={tx('月薪', 'Monthly salary')} value={f.monthly} onChange={set('monthly')} unit={next.currency} />
+            <Card>
+              <T style={s.label}>{tx('哪几天做工？', 'Which days do you work?')}</T>
+              <View style={{ flexDirection: 'row', gap: 5 }}>
+                {[1, 2, 3, 4, 5, 6, 0].map((d) => {
+                  const on = f.workDays.includes(d);
+                  return (
+                    <Pressable
+                      key={d}
+                      onPress={() => set('workDays')(on ? f.workDays.filter((x) => x !== d) : [...f.workDays, d])}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      style={{ flex: 1, height: 52, borderRadius: 12, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: on ? C.primary : C.line, backgroundColor: on ? C.primary : C.card }}
+                    >
+                      <T style={{ fontSize: 19, fontWeight: '800', color: on ? '#fff' : d === 0 || d === 6 ? C.red : C.text }}>{tx('日一二三四五六', 'SMTWTFS')[d]}</T>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {/* 快捷：只留一至五、一至六 */}
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                {[{ l: tx('一至五', 'Mon–Fri'), v: [1, 2, 3, 4, 5] }, { l: tx('一至六', 'Mon–Sat'), v: [1, 2, 3, 4, 5, 6] }].map((q) => (
+                  <Pressable key={q.l} onPress={() => set('workDays')(q.v)} style={({ pressed }) => [{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: C.blueSoft }, pressed && { opacity: 0.6 }]}>
+                    <T style={{ fontSize: 18, color: C.primary, fontWeight: '700' }}>{q.l}</T>
+                  </Pressable>
+                ))}
+              </View>
+            </Card>
+            <NumField
+              label={tx('每天正常做几个小时', 'Normal hours per day')}
+              value={f.normalHours}
+              onChange={set('normalHours')}
+              unit={tx('小时', 'hours')}
+              hint={tx('用来算时薪，超过这个时间就算加班。', 'Used to work out the hourly pay. Anything above this counts as overtime.')}
+            />
+            {(() => {
+              // 例子：这个月有几个做工天，每天、每小时多少
+              const now = Date.now();
+              const r = ratesAt(nr, now);
+              const d = new Date(now);
+              if (!(next.monthly > 0) || r.days === 0) return null;
+              return (
+                <Card style={{ backgroundColor: C.blueSoft }}>
+                  <T style={{ fontSize: 19, lineHeight: 28 }}>
+                    {tx(`这个月（${d.getMonth() + 1}月）有 ${r.days} 个做工天`, `This month has ${r.days} work days`)}
+                  </T>
+                  <T style={{ fontSize: 21, fontWeight: '800', marginTop: 4 }}>{tx('每天 ', 'Per day ')}{fmtMoney(r.daily, next.currency)}</T>
+                  {r.base > 0 ? <T style={{ fontSize: 21, fontWeight: '800' }}>{tx('每小时 ', 'Per hour ')}{fmtMoney(r.base, next.currency)}</T> : null}
+                  <T style={[s.hint, { marginTop: 6 }]}>{tx('每个月的做工天不一样，每天和每小时的薪水会按那个月自动算。', 'Work days differ each month, so the daily and hourly pay are worked out for each month.')}</T>
+                </Card>
+              );
+            })()}
+            <NumField
+              label={tx('加班是时薪的几倍', 'Overtime: times the hourly pay')}
+              value={f.otMult}
+              onChange={set('otMult')}
+              unit={tx('倍', '×')}
+              hint={tx('一般是 1.5 倍。填 0 就不算加班。', 'Usually 1.5. Enter 0 for no overtime.')}
+            />
+            <NumField
+              label={tx('假日是时薪的几倍', 'Holiday: times the hourly pay')}
+              value={f.holMult}
+              onChange={set('holMult')}
+              unit={tx('倍', '×')}
+              hint={tx('一般是 2 倍。填 0 就不分假日。', 'Usually 2. Enter 0 if there is no holiday pay.')}
+            />
+          </>
+        ) : (
+          <>
         <NumField label={tx('正常每小时薪水', 'Normal pay per hour')} value={f.hourly} onChange={set('hourly')} unit={next.currency} />
         <NumField
           label={tx('加班每小时薪水', 'Overtime pay per hour')}
@@ -249,6 +346,8 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
           hint={tx('填 0 就不分假日，每天都当平日算。', 'Enter 0 if you have no holiday pay; every day counts as a normal day.')}
           extra={<Hint times={2} base={next.hourly} value={f.holiday} cur={next.currency} />}
         />
+          </>
+        )}
         <Card>
           <T style={s.label}>{tx('正常上班时间', 'Usual start time')}</T>
           <TimeField minutes={f.workStart} onChange={set('workStart')} title={tx('正常上班时间', 'Usual start time')} />
@@ -256,7 +355,7 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
           <TimeField minutes={f.workEnd} onChange={set('workEnd')} title={tx('正常下班时间', 'Usual end time')} />
           <T style={s.hint}>{tx('补登记录时会先填这两个时间。', 'New records you add start with these times.')}</T>
         </Card>
-        {next.ot > 0 ? (
+        {!monthlyMode && next.ot > 0 ? (
         <NumField
           label={tx('每天正常做几个小时', 'Normal hours per day')}
           value={f.normalHours}
@@ -273,7 +372,7 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
           hint={tx('例如午餐休息1小时就填 60。不扣就填 0。', 'For a 1-hour lunch break, enter 60. Enter 0 for none.')}
         />
 
-        {next.holiday > 0 ? (
+        {nr.holiday > 0 ? (
         <Card>
           <T style={s.label}>{tx('星期六算假日吗？', 'Is Saturday a holiday?')}</T>
           <YesNo value={f.satHoliday} onChange={set('satHoliday')} yes={tx('算假日', 'Holiday')} no={tx('不算', 'No')} />
@@ -331,9 +430,13 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
           </View>
         </Card>
 
-        <T style={{ textAlign: 'center', color: C.faint, fontSize: 16, marginTop: 10 }}>
-          {tx(`薪水计算机 1.0.0 · 共 ${data.entries.length} 笔记录`, `Salary Calculator 1.0.0 · ${data.entries.length} records`)}
-        </T>
+        <Pressable onPress={() => setNewOpen(true)} style={({ pressed }) => [{ alignItems: 'center', paddingVertical: 12, marginTop: 6 }, pressed && { opacity: 0.6 }]}>
+          <T style={{ fontSize: 18, color: C.primary, fontWeight: '700' }}>{tx("有什么新功能？", "What's new?")}</T>
+          <T style={{ color: C.faint, fontSize: 16, marginTop: 4 }}>
+            {tx(`薪水计算机 ${APP_VERSION} · 共 ${data.entries.length} 笔记录`, `Salary Calculator ${APP_VERSION} · ${data.entries.length} records`)}
+          </T>
+        </Pressable>
+        <WhatsNew visible={newOpen} onClose={() => setNewOpen(false)} />
       </ScrollView>
       {/* 有改动才浮出来，放在底部最显眼的地方 */}
       {changed ? (

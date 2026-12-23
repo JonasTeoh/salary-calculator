@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useStore } from '../store';
-import { computeAll, dayKey, fmtDate, fmtDuration, fmtMoney, fmtTime, isDefaultHoliday, weekdayName, findOverlap } from '../data';
+import { hasPay, ratesOf, computeAll, dayKey, fmtDate, fmtDuration, fmtMoney, fmtTime, isDefaultHoliday, weekdayName, findOverlap } from '../data';
 import { Btn, Card, T, TimeDialog, YesNo, useDialog, s, C, minutesText } from '../ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PayBreakdown, sumPays } from '../PayBreakdown';
@@ -25,9 +25,9 @@ export function ClockScreen({ goSettings }: { goSettings: () => void }) {
   const pays = computeAll(todays, true, now);
   const todayPay = todays.reduce((t, e) => t + (pays.get(e.id)?.pay ?? 0), 0);
   const todayMin = todays.reduce((t, e) => t + (pays.get(e.id)?.workMin ?? 0), 0);
-  const hasHolPay = data.settings.holiday > 0; // 没有假日薪水就不用问是不是假日
+  const hasHolPay = ratesOf(data.settings).holiday > 0; // 没有假日薪水就不用问是不是假日
   const holiday = hasHolPay && isDefaultHoliday(today, data.settings, data.dayType);
-  const noRate = data.settings.hourly <= 0;
+  const noRate = !hasPay(data.settings);
   const openLong = open && now - open.start > 16 * 3600 * 1000;
 
   // 按打卡：先弹出时钟选时间（默认现在），确定了才记录

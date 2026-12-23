@@ -1,11 +1,16 @@
 // 资料结构、计算薪水、格式化。所有计算都在这里，画面只负责显示。
 import { Lang, tx, monthShort, FONT_SCALES } from './i18n';
 
+export type PayMode = 'hourly' | 'monthly';
+
 export type Rates = {
-  hourly: number;      // 正常每小时薪水
-  ot: number;          // 加班每小时薪水
-  holiday: number;     // 假日每小时薪水
-  normalHours: number; // 每天正常工作几小时，超过算加班（0 = 不算加班）
+  mode: PayMode;       // 时薪还是月薪
+  hourly: number;      // 时薪：正常每小时薪水
+  monthly: number;     // 月薪：每个月多少
+  workDays: number[];  // 月薪：哪几天做工（0 = 星期日 … 6 = 星期六）
+  ot: number;          // 时薪：加班每小时薪水；月薪：加班是时薪的几倍
+  holiday: number;     // 时薪：假日每小时薪水；月薪：假日是时薪的几倍
+  normalHours: number; // 每天正常工作几小时，超过算加班（月薪也用它算时薪）
   breakMin: number;    // 每天休息几分钟（不算薪水）
 };
 
@@ -17,6 +22,8 @@ export type Settings = Rates & {
   workStart: number; // 正常上班时间（从午夜起的分钟），补登记录的默认
   workEnd: number;   // 正常下班时间
   fontScale: number; // 字体大小，FONT_SCALES 其中一个
+  otMult: number;    // 月薪：加班是时薪的几倍（跟时薪的 ot 分开存，换来换去不会弄丢）
+  holMult: number;   // 月薪：假日是时薪的几倍
 };
 
 export type Entry = {
@@ -26,6 +33,8 @@ export type Entry = {
   holiday: boolean;
   rates: Rates;         // 打卡时的薪水，之后改设置不会乱改以前的记录
   byClock?: boolean;    // 用打卡按钮记的（可以撤销）；补登或修改过的没有
+  mult?: number;        // 特别日子：这一笔全部按「正常时薪 × 倍数」算
+  leave?: boolean;      // 有薪假期：这段时间按正常时薪算钱（不算加班、不算假日）
 };
 
 export type Data = {
@@ -36,7 +45,10 @@ export type Data = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
+  mode: 'hourly',
   hourly: 0,
+  monthly: 0,
+  workDays: [1, 2, 3, 4, 5],
   ot: 0,
   holiday: 0,
   normalHours: 8,
@@ -48,13 +60,39 @@ export const DEFAULT_SETTINGS: Settings = {
   workStart: 8 * 60,
   workEnd: 17 * 60,
   fontScale: 0.88, // 标准
+  otMult: 1.5,
+  holMult: 2,
 };
 
 export const emptyData = (): Data => ({ version: 1, settings: { ...DEFAULT_SETTINGS }, entries: [], dayType: {} });
 
 export const ratesOf = (s: Settings): Rates => ({
-  hourly: s.hourly, ot: s.ot, holiday: s.holiday, normalHours: s.normalHours, breakMin: s.breakMin,
+  mode: s.mode, hourly: s.hourly, monthly: s.monthly, workDays: [...s.workDays],
+  ot: s.mode === 'monthly' ? s.otMult : s.ot,
+  holiday: s.mode === 'monthly' ? s.holMult : s.holiday,
+  normalHours: s.normalHours, breakMin: s.breakMin,
 });
+
+// 某个月有几个做工天（例如做一至五，2026年12月有 23 天）
+export function workDaysIn(y: number, m: number, days: number[]) {
+  const n = new Date(y, m + 1, 0).getDate();
+  let c = 0;
+  for (let d = 1; d <= n; d++) if (days.includes(new Date(y, m, d).getDay())) c++;
+  return c;
+}
+
+// 某一天用的时薪。月薪 = 月薪 ÷ 那个月的做工天 ÷ 每天正常几小时
+export function ratesAt(r: Rates, t: number) {
+  if (r.mode !== 'monthly') return { base: r.hourly, ot: r.ot, holiday: r.holiday, daily: 0, days: 0 };
+  const d = new Date(t);
+  const days = workDaysIn(d.getFullYear(), d.getMonth(), r.workDays);
+  const daily = days > 0 ? r.monthly / days : 0;
+  const base = r.normalHours > 0 ? daily / r.normalHours : 0;
+  return { base, ot: base * r.ot, holiday: base * r.holiday, daily, days };
+}
+
+// 设置好薪水了没有（打卡页用来提醒）
+export const hasPay = (s: Settings) => (s.mode === 'monthly' ? s.monthly > 0 && s.workDays.length > 0 && s.normalHours > 0 : s.hourly > 0);
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -123,7 +161,9 @@ export function isDefaultHoliday(k: string, s: Settings, dayType: Record<string,
 }
 
 // 假日时薪是 0 = 没有假日薪水，这笔就当平日算（不然星期日会变成 RM 0）
-export const isHol = (e: Entry) => e.holiday && e.rates.holiday > 0;
+export const isHol = (e: Entry) => !e.mult && !e.leave && e.holiday && e.rates.holiday > 0;
+// 月薪：这一笔是不是在做工天以外（例如只做一至五，却在星期六来做）
+export const offDay = (e: Entry) => !e.leave && e.rates.mode === 'monthly' && !e.rates.workDays.includes(new Date(e.start).getDay());
 
 // ---------- 计算 ----------
 export type EntryPay = {
@@ -134,6 +174,10 @@ export type EntryPay = {
   normalPay: number;
   otPay: number;
   holPay: number;
+  spMin: number;     // 特别日子（自定义倍数）
+  spPay: number;
+  leaveMin: number;  // 有薪假期
+  leavePay: number;
   pay: number;
 };
 
@@ -148,7 +192,7 @@ export function computeDay(dayEntries: Entry[], includeOpen = false, now = Date.
     .sort((a, b) => a.start - b.start);
   if (!list.length) return out;
   let breakLeft = list[0].rates.breakMin;
-  const firstNormal = list.find((e) => !isHol(e));
+  const firstNormal = list.find((e) => !isHol(e) && !e.mult && !e.leave && !offDay(e));
   // 加班时薪是 0 = 没有加班薪水，全部当正常时间算（不然加班会变成 RM 0）
   const limit = firstNormal && firstNormal.rates.normalHours > 0 && firstNormal.rates.ot > 0 ? firstNormal.rates.normalHours * 60 : Infinity;
   let normalUsed = 0;
@@ -157,19 +201,32 @@ export function computeDay(dayEntries: Entry[], includeOpen = false, now = Date.
     const b = Math.min(g, breakLeft);
     breakLeft -= b;
     const work = g - b;
-    const r: EntryPay = { workMin: work, normalMin: 0, otMin: 0, holMin: 0, normalPay: 0, otPay: 0, holPay: 0, pay: 0 };
-    if (isHol(e)) {
+    const r: EntryPay = { workMin: work, normalMin: 0, otMin: 0, holMin: 0, normalPay: 0, otPay: 0, holPay: 0, spMin: 0, spPay: 0, leaveMin: 0, leavePay: 0, pay: 0 };
+    const rate = ratesAt(e.rates, e.start);
+    if (e.leave) {
+      // 有薪假期：照正常时薪算，不占用当天的正常时间
+      r.leaveMin = work;
+      r.leavePay = (work / 60) * rate.base;
+    } else if (e.mult && e.mult > 0) {
+      // 特别日子：全部按正常时薪 × 倍数，不分加班，也不占用当天的正常时间
+      r.spMin = work;
+      r.spPay = (work / 60) * rate.base * e.mult;
+    } else if (isHol(e)) {
       r.holMin = work;
-      r.holPay = (work / 60) * e.rates.holiday;
+      r.holPay = (work / 60) * rate.holiday;
+    } else if (offDay(e) && rate.ot > 0) {
+      // 月薪：做工天以外来做，全部算加班
+      r.otMin = work;
+      r.otPay = (work / 60) * rate.ot;
     } else {
       const normal = Math.min(work, Math.max(0, limit - normalUsed));
       normalUsed += normal;
       r.normalMin = normal;
       r.otMin = work - normal;
-      r.normalPay = (normal / 60) * e.rates.hourly;
-      r.otPay = (r.otMin / 60) * e.rates.ot;
+      r.normalPay = (normal / 60) * rate.base;
+      r.otPay = (r.otMin / 60) * rate.ot;
     }
-    r.pay = r.normalPay + r.otPay + r.holPay;
+    r.pay = r.normalPay + r.otPay + r.holPay + r.spPay + r.leavePay;
     out.set(e.id, r);
   }
   return out;
@@ -193,7 +250,7 @@ export function computeAll(entries: Entry[], includeOpen = false, now = Date.now
   return all;
 }
 
-export type DaySummary = { day: string; workMin: number; pay: number; holiday: boolean };
+export type DaySummary = { day: string; workMin: number; pay: number; holiday: boolean; special?: boolean; leave?: boolean };
 
 export type Report = {
   from: string;
@@ -206,6 +263,10 @@ export type Report = {
   normalPay: number;
   otPay: number;
   holPay: number;
+  spMin: number;
+  spPay: number;
+  leaveMin: number;
+  leavePay: number;
   pay: number;
   perHour: number;
   perDay: number;
@@ -220,10 +281,10 @@ export function buildReport(entries: Entry[], from: string, to: string): Report 
   const pays = computeAll(inRange);
   const r: Report = {
     from, to, days: 0, workMin: 0, normalMin: 0, otMin: 0, holMin: 0,
-    normalPay: 0, otPay: 0, holPay: 0, pay: 0, perHour: 0, perDay: 0, daily: [],
+    normalPay: 0, otPay: 0, holPay: 0, spMin: 0, spPay: 0, leaveMin: 0, leavePay: 0, pay: 0, perHour: 0, perDay: 0, daily: [],
   };
   for (const [day, list] of groupByDay(inRange)) {
-    const d: DaySummary = { day, workMin: 0, pay: 0, holiday: list.some(isHol) };
+    const d: DaySummary = { day, workMin: 0, pay: 0, holiday: list.some(isHol), special: list.some((e) => !!e.mult), leave: list.some((e) => !!e.leave) };
     for (const e of list) {
       const p = pays.get(e.id);
       if (!p) continue;
@@ -231,6 +292,8 @@ export function buildReport(entries: Entry[], from: string, to: string): Report 
       d.pay += p.pay;
       r.normalMin += p.normalMin; r.otMin += p.otMin; r.holMin += p.holMin;
       r.normalPay += p.normalPay; r.otPay += p.otPay; r.holPay += p.holPay;
+      r.spMin += p.spMin; r.spPay += p.spPay;
+      r.leaveMin += p.leaveMin; r.leavePay += p.leavePay;
     }
     r.workMin += d.workMin;
     r.pay += d.pay;
@@ -254,13 +317,15 @@ export function reportText(r: Report, cur: string, title: string) {
     tx(`正常工作：`, `Normal: `) + `${fmtDuration(r.normalMin)}  ${fmtMoney(r.normalPay, cur)}`,
     tx(`加班：`, `Overtime: `) + `${fmtDuration(r.otMin)}  ${fmtMoney(r.otPay, cur)}`,
     tx(`假日工作：`, `Holiday: `) + `${fmtDuration(r.holMin)}  ${fmtMoney(r.holPay, cur)}`,
+    ...(r.spMin > 0 ? [tx(`特别日子：`, `Special days: `) + `${fmtDuration(r.spMin)}  ${fmtMoney(r.spPay, cur)}`] : []),
+    ...(r.leaveMin > 0 ? [tx(`有薪假期：`, `Paid leave: `) + `${fmtDuration(r.leaveMin)}  ${fmtMoney(r.leavePay, cur)}`] : []),
     tx(`平均每小时：`, `Average per hour: `) + fmtMoney(r.perHour, cur),
     tx(`平均每天：`, `Average per day: `) + fmtMoney(r.perDay, cur),
   ];
   if (r.daily.length) {
     L.push('', tx('每天明细：', 'Daily details:'));
     for (const d of r.daily) {
-      L.push(`${fmtDate(d.day)} ${weekdayName(d.day)}${d.holiday ? tx('(假日)', ' (holiday)') : ''}  ${fmtDuration(d.workMin)}  ${fmtMoney(d.pay, cur)}`);
+      L.push(`${fmtDate(d.day)} ${weekdayName(d.day)}${d.holiday ? tx('(假日)', ' (holiday)') : ''}${d.special ? tx('(特别)', ' (special)') : ''}${d.leave ? tx('(有薪假)', ' (paid leave)') : ''}  ${fmtDuration(d.workMin)}  ${fmtMoney(d.pay, cur)}`);
     }
   }
   return L.join(String.fromCharCode(10));
@@ -283,10 +348,16 @@ const scaleOf = (v: any): number => {
 const mins = (v: any, def: number) => (Number.isInteger(v) && v >= 0 && v < 1440 ? v : def);
 const num = (v: any, def: number) => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : def);
 
+const days = (v: any, def: number[]) =>
+  Array.isArray(v) ? [...new Set(v.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6))].sort() as number[] : [...def];
+
 function cleanRates(r: any, fallback: Rates): Rates {
   r = r && typeof r === 'object' ? r : {};
   return {
+    mode: r.mode === 'monthly' || r.mode === 'hourly' ? r.mode : fallback.mode,
     hourly: num(r.hourly, fallback.hourly),
+    monthly: num(r.monthly, fallback.monthly),
+    workDays: days(r.workDays, fallback.workDays),
     ot: num(r.ot, fallback.ot),
     holiday: num(r.holiday, fallback.holiday),
     normalHours: num(r.normalHours, fallback.normalHours),
@@ -307,6 +378,8 @@ export function parseData(raw: any): Data | null {
     workStart: mins(s.workStart, DEFAULT_SETTINGS.workStart),
     workEnd: mins(s.workEnd, DEFAULT_SETTINGS.workEnd),
     fontScale: scaleOf(s.fontScale),
+    otMult: num(s.otMult, DEFAULT_SETTINGS.otMult),
+    holMult: num(s.holMult, DEFAULT_SETTINGS.holMult),
   };
   const seen = new Set<string>();
   const entries: Entry[] = [];
@@ -316,7 +389,7 @@ export function parseData(raw: any): Data | null {
     let id = typeof e.id === 'string' && e.id ? e.id : newId();
     if (seen.has(id)) id = newId();
     seen.add(id);
-    entries.push({ id, start: e.start, end, holiday: !!e.holiday, rates: cleanRates(e.rates, settings), ...(e.byClock ? { byClock: true } : {}) });
+    entries.push({ id, start: e.start, end, holiday: !!e.holiday, rates: cleanRates(e.rates, { ...settings, mode: 'hourly' }), ...(e.byClock ? { byClock: true } : {}), ...(typeof e.mult === 'number' && e.mult > 0 && e.mult <= 20 && !e.leave ? { mult: e.mult } : {}), ...(e.leave ? { leave: true } : {}) });
   }
   // 只能有一笔"还在上班"，留最新的那笔
   const open = entries.filter((e) => e.end === null).sort((a, b) => b.start - a.start);
@@ -333,8 +406,8 @@ export function toCsv(d: Data) {
   const pays = computeAll(done);
   const cur = d.settings.currency;
   const rows = [tx(
-    `日期|星期|上班|下班|假日|工作(小时)|正常(小时)|加班(小时)|假日(小时)|薪水(${cur})`,
-    `Date|Day|Start|End|Holiday|Worked (h)|Normal (h)|Overtime (h)|Holiday (h)|Pay (${cur})`,
+    `日期|星期|上班|下班|假日|工作(小时)|正常(小时)|加班(小时)|假日(小时)|特别倍数|特别(小时)|有薪假(小时)|薪水(${cur})`,
+    `Date|Day|Start|End|Holiday|Worked (h)|Normal (h)|Overtime (h)|Holiday (h)|Special ×|Special (h)|Paid leave (h)|Pay (${cur})`,
   ).split('|')];
   for (const e of done) {
     const p = pays.get(e.id)!;
@@ -342,6 +415,7 @@ export function toCsv(d: Data) {
     rows.push([
       k, weekdayName(k), fmtTime(e.start), fmtTime(e.end!) + (dayKey(e.end!) !== k ? tx('(第二天)', ' (next day)') : ''),
       isHol(e) ? tx('是', 'Yes') : tx('否', 'No'), hoursText(p.workMin), hoursText(p.normalMin), hoursText(p.otMin), hoursText(p.holMin),
+      e.mult ? String(e.mult) : '', hoursText(p.spMin), hoursText(p.leaveMin),
       p.pay.toFixed(2),
     ]);
   }
