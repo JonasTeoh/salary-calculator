@@ -8,7 +8,7 @@ export const getLang = () => current;
 export const tx = (zh: string, en: string) => (current === 'zh' ? zh : en);
 
 // 字体大小：0.8 = 特小，0.9 = 小，1 = 标准，1.15 = 大，1.3 = 特大。所有字都乘上这个数
-export const FONT_SCALES = [0.8, 0.9, 1, 1.15, 1.3] as const;
+export const FONT_SCALES = [0.6, 0.73, 0.88, 1.07, 1.3] as const; // 特小 / 小 / 标准 / 大 / 特大
 let scale = 1;
 export const setFontScale = (k: number) => { scale = k; };
 export const fontScale = () => scale;

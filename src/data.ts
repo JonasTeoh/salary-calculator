@@ -1,5 +1,5 @@
 // 资料结构、计算薪水、格式化。所有计算都在这里，画面只负责显示。
-import { Lang, tx, monthShort } from './i18n';
+import { Lang, tx, monthShort, FONT_SCALES } from './i18n';
 
 export type Rates = {
   hourly: number;      // 正常每小时薪水
@@ -16,7 +16,7 @@ export type Settings = Rates & {
   lang: Lang;
   workStart: number; // 正常上班时间（从午夜起的分钟），补登记录的默认
   workEnd: number;   // 正常下班时间
-  fontScale: number; // 字体大小 0.8 / 0.9 / 1 / 1.15 / 1.3
+  fontScale: number; // 字体大小，FONT_SCALES 其中一个
 };
 
 export type Entry = {
@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lang: 'en',
   workStart: 8 * 60,
   workEnd: 17 * 60,
-  fontScale: 1,
+  fontScale: 0.88, // 标准
 };
 
 export const emptyData = (): Data => ({ version: 1, settings: { ...DEFAULT_SETTINGS }, entries: [], dayType: {} });
@@ -273,6 +273,13 @@ export function toBackup(d: Data) {
   return JSON.stringify({ app: BACKUP_APP, exportedAt: new Date().toISOString(), ...d }, null, 2);
 }
 
+// 旧版的字体大小（0.8 / 0.9 / 1 / 1.15 / 1.3）对应到新版的同一级
+const OLD_SCALES = [0.8, 0.9, 1, 1.15, 1.3];
+const scaleOf = (v: any): number => {
+  if ((FONT_SCALES as readonly number[]).includes(v)) return v;
+  const i = OLD_SCALES.indexOf(v);
+  return i >= 0 ? FONT_SCALES[i] : FONT_SCALES[2];
+};
 const mins = (v: any, def: number) => (Number.isInteger(v) && v >= 0 && v < 1440 ? v : def);
 const num = (v: any, def: number) => (typeof v === 'number' && isFinite(v) && v >= 0 ? v : def);
 
@@ -299,7 +306,7 @@ export function parseData(raw: any): Data | null {
     lang: s.lang === 'zh' ? 'zh' : 'en',
     workStart: mins(s.workStart, DEFAULT_SETTINGS.workStart),
     workEnd: mins(s.workEnd, DEFAULT_SETTINGS.workEnd),
-    fontScale: [0.8, 0.9, 1, 1.15, 1.3].includes(s.fontScale) ? s.fontScale : 1,
+    fontScale: scaleOf(s.fontScale),
   };
   const seen = new Set<string>();
   const entries: Entry[] = [];

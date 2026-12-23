@@ -6,7 +6,7 @@ import { StorageAccessFramework, writeAsStringAsync } from 'expo-file-system/leg
 import * as Sharing from 'expo-sharing';
 import * as DocumentPicker from 'expo-document-picker';
 import { useStore } from '../store';
-import { tx, fontScale } from '../i18n';
+import { tx, fontScale, FONT_SCALES } from '../i18n';
 import { Settings, dayKey, parseData, toBackup, toCsv, BACKUP_APP } from '../data';
 import { Btn, Card, Header, T, TimeField, YesNo, useDialog, s, C } from '../ui';
 
@@ -310,7 +310,7 @@ export function SettingsScreen({ onDirty }: { onDirty?: (dirty: boolean) => void
         <T style={[s.label, { fontSize: 24, marginBottom: 12, marginTop: 10 }]}>{tx('字体大小', 'Text size')}</T>
         <Card>
           <View style={[s.yesno, { gap: 6 }]}>
-            {([[0.8, tx('特小', 'X-Small')], [0.9, tx('小', 'Small')], [1, tx('标准', 'Normal')], [1.15, tx('大', 'Large')], [1.3, tx('特大', 'X-Large')]] as const).map(([k, label]) => {
+            {FONT_SCALES.map((k, i) => [k, [tx('特小', 'X-Small'), tx('小', 'Small'), tx('标准', 'Normal'), tx('大', 'Large'), tx('特大', 'X-Large')][i]] as const).map(([k, label]) => {
               const on = st.fontScale === k;
               return (
                 <Pressable key={k} onPress={() => pickSize(k)} accessibilityRole="radio" accessibilityState={{ selected: on }} style={[s.yn, { paddingVertical: 6, paddingHorizontal: 2 }, on && { backgroundColor: C.primary, borderColor: C.primary }]}>
