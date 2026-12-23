@@ -14,6 +14,7 @@ export const RELEASES: Release[] = [
       tx('可以选「月薪」：选好做工天，每个月会自动算出每天和每小时的薪水。在做工天以外上班，全部算加班。', 'Monthly salary: pick your work days and the daily and hourly pay are worked out for each month. Work outside your work days counts as overtime.'),
       tx('特别日子：补登或修改记录时，可以设定这一笔是时薪的几倍。', 'Special days: when adding or editing a record, set it to a custom multiple of the hourly pay.'),
       tx('有薪假期：选好时间，照正常时薪算钱。', 'Paid leave: pick the times and they are paid at the normal hourly rate.'),
+      tx('自愿加班：记录里把「有加班费」的勾拿掉，加班时间照样记，但不算钱。', 'Voluntary overtime: untick "Overtime is paid" on a record; the time is kept but not paid.'),
       tx('记录和报告可以换成月历看每天赚多少。', 'Records and reports can be shown as a calendar with each day’s pay.'),
       tx('补登记录可以一次选很多天。', 'Add one record to many days at once.'),
       tx('设置里可以填正常上班、下班时间，补登时会先填好。', 'Set your usual start and end times; new records start with them.'),

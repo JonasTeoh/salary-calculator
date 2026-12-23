@@ -33,14 +33,18 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
   const [special, setSpecial] = useState(!!entry?.mult);
   // 有薪假期：一样挑上下班时间，按正常时薪算钱
   const [leave, setLeave] = useState(!!entry?.leave);
+  // 有没有加班费（自愿加班就没有）
+  const [otPaid, setOtPaid] = useState(!entry?.noOt);
   const multNum = parseFloat(multText);
   const mult = !leave && special && isFinite(multNum) && multNum > 0 ? Math.min(20, multNum) : null;
-  const [initial] = useState(() => JSON.stringify({ days: [startDay], startMin, endMin, holiday, mult, leave }));
-  const dirty = JSON.stringify({ days, startMin, endMin, holiday, mult, leave }) !== initial;
+  const [initial] = useState(() => JSON.stringify({ days: [startDay], startMin, endMin, holiday, mult, leave, otPaid }));
+  const dirty = JSON.stringify({ days, startMin, endMin, holiday, mult, leave, otPaid }) !== initial;
 
   const multi = days.length > 1;
   // 没有假日薪水（假日时薪是 0）就不用问是不是假日
   const hasHolPay = (entry?.rates ?? ratesOf(data.settings)).holiday > 0;
+  // 加班时薪 / 倍数是 0 就没有加班费可言，不用问
+  const hasOtPay = (entry?.rates ?? ratesOf(data.settings)).ot > 0;
   const nextDay = endMin <= startMin;
   const length = ((endMin - startMin + 1440) % 1440 || 1440) * 60000; // 一笔多长（毫秒）
 
@@ -58,6 +62,7 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
       holiday: multi ? holiday || defHol(k) : holiday,
       ...(mult ? { mult } : {}),
       ...(leave ? { leave: true } : {}),
+      ...(!otPaid && !leave && !mult ? { noOt: true } : {}),
       rates: entry?.rates ?? ratesOf(data.settings),
     };
   });
@@ -178,6 +183,24 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
       ) : null}
       <MultiDatePicker visible={picking} value={days} marked={marked} onClose={() => setPicking(false)} onPick={changeDays} />
 
+
+      <Card>
+        <T style={s.label}>{tx('上班时间', 'Start time')}</T>
+        <TimeField minutes={startMin} onChange={setStartMin} title={tx('上班时间', 'Start time')} />
+      </Card>
+
+      {isOpen ? (
+        <Card style={{ backgroundColor: C.greenSoft }}>
+          <T style={{ fontSize: 21 }}>{tx('还在上班中，下班时请到「打卡」按下班。', 'Still at work. When you finish, tap clock out on the Clock page.')}</T>
+        </Card>
+      ) : (
+        <Card>
+          <T style={s.label}>{tx('下班时间', 'End time')}</T>
+          <TimeField minutes={endMin} onChange={setEndMin} title={tx('下班时间', 'End time')} />
+          {nextDay ? <T style={[s.hint, { color: C.orange, fontWeight: '700' }]}>{tx('下班是第二天（做通宵）', 'Ends the next day (overnight)')}</T> : null}
+        </Card>
+      )}
+
       {/* 这笔是上班还是有薪假期 */}
       {!isOpen ? (
         <Card style={leave ? { backgroundColor: C.tealSoft } : undefined}>
@@ -199,23 +222,6 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
         </Card>
       ) : null}
 
-      <Card>
-        <T style={s.label}>{tx('上班时间', 'Start time')}</T>
-        <TimeField minutes={startMin} onChange={setStartMin} title={tx('上班时间', 'Start time')} />
-      </Card>
-
-      {isOpen ? (
-        <Card style={{ backgroundColor: C.greenSoft }}>
-          <T style={{ fontSize: 21 }}>{tx('还在上班中，下班时请到「打卡」按下班。', 'Still at work. When you finish, tap clock out on the Clock page.')}</T>
-        </Card>
-      ) : (
-        <Card>
-          <T style={s.label}>{tx('下班时间', 'End time')}</T>
-          <TimeField minutes={endMin} onChange={setEndMin} title={tx('下班时间', 'End time')} />
-          {nextDay ? <T style={[s.hint, { color: C.orange, fontWeight: '700' }]}>{tx('下班是第二天（做通宵）', 'Ends the next day (overnight)')}</T> : null}
-        </Card>
-      )}
-
       {hasHolPay && !mult && !leave ? (
       <Card>
         {multi ? (
@@ -231,6 +237,26 @@ export function EntryEditor({ entry, defaultDay, onClose }: { entry: Entry | nul
           </>
         )}
       </Card>
+      ) : null}
+
+      {/* 有没有加班费：自愿加班就拿掉勾。只有加班时薪 / 倍数不是 0 才出现 */}
+      {hasOtPay && !isOpen && !leave && !mult ? (
+        <Card>
+          <Pressable
+            onPress={() => setOtPaid(!otPaid)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: otPaid }}
+            style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center' }, pressed && { opacity: 0.6 }]}
+          >
+            <Ionicons name={otPaid ? 'checkbox' : 'square-outline'} size={34} color={otPaid ? C.primary : C.sub} />
+            <T style={{ fontSize: 21, fontWeight: '700', marginLeft: 10, flex: 1 }}>{tx('有加班费', 'Overtime is paid')}</T>
+          </Pressable>
+          <T style={s.hint}>
+            {otPaid
+              ? tx('自愿加班、没有加班费的话，把勾拿掉。', 'If this was voluntary overtime with no overtime pay, untick this.')
+              : tx('自愿加班：超过正常时间的部分照样记时间，但不算钱。', 'Voluntary overtime: time above the normal hours is still recorded but not paid.')}
+          </T>
+        </Card>
       ) : null}
 
       {/* 最下面：特别日子（自定义倍数），时薪月薪都可以用 */}

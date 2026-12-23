@@ -36,7 +36,7 @@ export function DayCard({ day, list, pays, cur, onEdit }: {
             ) : null}
             {p ? (
               <T style={{ fontSize: 17, color: C.sub, marginTop: 2 }}>
-                {fmtDuration(p.workMin)}{p.otMin > 0 ? tx(`（加班 ${fmtDuration(p.otMin)}）`, ` (overtime ${fmtDuration(p.otMin)})`) : ''}
+                {fmtDuration(p.workMin)}{p.otMin > 0 ? (e.noOt ? tx(`（自愿加班 ${fmtDuration(p.otMin)}，没有加班费）`, ` (voluntary overtime ${fmtDuration(p.otMin)}, unpaid)`) : tx(`（加班 ${fmtDuration(p.otMin)}）`, ` (overtime ${fmtDuration(p.otMin)})`)) : ''}
               </T>
             ) : null}
           </View>

@@ -6,11 +6,11 @@ import { T, C } from './ui';
 import { tx } from './i18n';
 
 export function sumPays(list: (EntryPay | undefined)[]): EntryPay {
-  const t: EntryPay = { workMin: 0, normalMin: 0, otMin: 0, holMin: 0, normalPay: 0, otPay: 0, holPay: 0, spMin: 0, spPay: 0, leaveMin: 0, leavePay: 0, pay: 0 };
+  const t: EntryPay = { workMin: 0, normalMin: 0, otMin: 0, holMin: 0, normalPay: 0, otPay: 0, holPay: 0, spMin: 0, spPay: 0, leaveMin: 0, leavePay: 0, freeOtMin: 0, pay: 0 };
   for (const p of list) {
     if (!p) continue;
     t.workMin += p.workMin; t.normalMin += p.normalMin; t.otMin += p.otMin; t.holMin += p.holMin;
-    t.normalPay += p.normalPay; t.otPay += p.otPay; t.holPay += p.holPay; t.spMin += p.spMin; t.spPay += p.spPay; t.leaveMin += p.leaveMin; t.leavePay += p.leavePay; t.pay += p.pay;
+    t.normalPay += p.normalPay; t.otPay += p.otPay; t.holPay += p.holPay; t.spMin += p.spMin; t.spPay += p.spPay; t.leaveMin += p.leaveMin; t.leavePay += p.leavePay; t.freeOtMin += p.freeOtMin; t.pay += p.pay;
   }
   return t;
 }
@@ -39,7 +39,15 @@ export function PayBreakdown({ p, grossMin, cur, totalLabel = tx('合计', 'Tota
         </T>
       ) : null}
       {p.normalMin > 0 || (p.otMin === 0 && p.holMin === 0 && p.spMin === 0 && p.leaveMin === 0) ? <Line label={tx('正常', 'Normal')} min={p.normalMin} pay={p.normalPay} cur={cur} /> : null}
-      {p.otMin > 0 ? <Line label={tx('加班', 'Overtime')} min={p.otMin} pay={p.otPay} cur={cur} color={C.orange} /> : null}
+      {p.otMin - p.freeOtMin > 0 ? <Line label={tx('加班', 'Overtime')} min={p.otMin - p.freeOtMin} pay={p.otPay} cur={cur} color={C.orange} /> : null}
+      {p.freeOtMin > 0 ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 }}>
+          <T style={{ fontSize: 18, color: C.sub, flex: 1, paddingRight: 8 }}>
+            <T style={{ fontSize: 18, fontWeight: '800', color: C.sub }}>{tx('自愿加班', 'Voluntary OT')}</T>  {fmtDuration(p.freeOtMin)} {tx('（没有加班费）', '(unpaid)')}
+          </T>
+          <T style={{ fontSize: 18, fontWeight: '700', color: C.sub }}>{fmtMoney(0, cur)}</T>
+        </View>
+      ) : null}
       {p.holMin > 0 ? <Line label={tx('假日', 'Holiday')} min={p.holMin} pay={p.holPay} cur={cur} color={C.orange} /> : null}
       {p.spMin > 0 ? <Line label={mult ? tx(`特别 ${mult}倍`, `Special ${mult}×`) : tx('特别日子', 'Special days')} min={p.spMin} pay={p.spPay} cur={cur} color={C.purple} /> : null}
       {p.leaveMin > 0 ? <Line label={tx('有薪假期', 'Paid leave')} min={p.leaveMin} pay={p.leavePay} cur={cur} color={C.teal} /> : null}
