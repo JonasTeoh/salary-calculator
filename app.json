@@ -30,7 +30,9 @@
       [
         "./plugins/withLocalizedAppName",
         {
-          "zh": "薪水计算机"
+          "zh": "薪水计算机",
+          "zh-rTW": "薪水計算機",
+          "zh-rHK": "薪水計算機"
         }
       ]
     ],
